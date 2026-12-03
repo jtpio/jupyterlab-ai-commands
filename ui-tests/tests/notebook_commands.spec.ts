@@ -36,19 +36,6 @@ async function expectCellInputToContainText(
   await expect(await getCellInputLocator(page, cellIndex)).toContainText(text);
 }
 
-async function getStoredContent(
-  page: IJupyterLabPageFixture,
-  path: string
-): Promise<any> {
-  return page.evaluate(async path => {
-    const model = await window.jupyterapp.serviceManager.contents.get(path, {
-      type: 'notebook',
-      content: true
-    });
-    return model.content;
-  }, path);
-}
-
 test.describe('Notebook Commands', () => {
   test.use({ serverFiles: 'only-on-failure' });
 
@@ -496,9 +483,11 @@ test.describe('Notebook without stored cell IDs', () => {
       await expect(
         page.activity.getTabLocator('no-cell-ids.ipynb')
       ).toHaveCount(0);
-      const stored = await getStoredContent(page, notebookPath);
-      expect(stored.nbformat_minor).toBeGreaterThanOrEqual(5);
-      expect(stored.cells[0].id).toBe(cellId);
+      const stored = await executeCommand(page, COMMANDS.getNotebookContent, {
+        notebookPath
+      });
+      expect(stored.content.nbformat_minor).toBeGreaterThanOrEqual(5);
+      expect(stored.content.cells[0].id).toBe(cellId);
 
       const cellInfo = await executeCommand(page, COMMANDS.getCellInfo, {
         notebookPath,
@@ -521,9 +510,6 @@ test.describe('Notebook without stored cell IDs', () => {
         notebookPath
       });
       expect(saveResult.success).toBe(true);
-      const saved = await getStoredContent(page, notebookPath);
-      expect(saved.nbformat_minor).toBeGreaterThanOrEqual(5);
-      expect(saved.cells[0].id).toBe(cellId);
 
       // Galata can only close the active notebook. setCellContent opened it in
       // the foreground, because executeCommand sends background: false.
@@ -531,6 +517,12 @@ test.describe('Notebook without stored cell IDs', () => {
       await expect(
         page.activity.getTabLocator('no-cell-ids.ipynb')
       ).toHaveCount(0);
+      const saved = await executeCommand(page, COMMANDS.getNotebookContent, {
+        notebookPath
+      });
+      expect(saved.content.nbformat_minor).toBeGreaterThanOrEqual(5);
+      expect(saved.content.cells[0].id).toBe(cellId);
+      expect(saved.content.cells[0].source).toBe('y = 2');
       const reopenedCellInfo = await executeCommand(
         page,
         COMMANDS.getCellInfo,
