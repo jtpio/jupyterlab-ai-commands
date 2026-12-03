@@ -36,6 +36,19 @@ async function expectCellInputToContainText(
   await expect(await getCellInputLocator(page, cellIndex)).toContainText(text);
 }
 
+async function getStoredContent(
+  page: IJupyterLabPageFixture,
+  path: string
+): Promise<any> {
+  return page.evaluate(async path => {
+    const model = await window.jupyterapp.serviceManager.contents.get(path, {
+      type: 'notebook',
+      content: true
+    });
+    return model.content;
+  }, path);
+}
+
 test.describe('Notebook Commands', () => {
   test.use({ serverFiles: 'only-on-failure' });
 
@@ -479,6 +492,14 @@ test.describe('Notebook without stored cell IDs', () => {
       );
       const cellId = notebookInfo.cells[0].cellId;
 
+      // The cell IDs are stored in the file, without opening the notebook.
+      await expect(
+        page.activity.getTabLocator('no-cell-ids.ipynb')
+      ).toHaveCount(0);
+      const stored = await getStoredContent(page, notebookPath);
+      expect(stored.nbformat_minor).toBeGreaterThanOrEqual(5);
+      expect(stored.cells[0].id).toBe(cellId);
+
       const cellInfo = await executeCommand(page, COMMANDS.getCellInfo, {
         notebookPath,
         cellId
@@ -500,17 +521,11 @@ test.describe('Notebook without stored cell IDs', () => {
         notebookPath
       });
       expect(saveResult.success).toBe(true);
-      const saved = await page.evaluate(async path => {
-        const model = await window.jupyterapp.serviceManager.contents.get(
-          path,
-          { type: 'notebook', content: true }
-        );
-        return model.content;
-      }, notebookPath);
+      const saved = await getStoredContent(page, notebookPath);
       expect(saved.nbformat_minor).toBeGreaterThanOrEqual(5);
       expect(saved.cells[0].id).toBe(cellId);
 
-      // Galata can only close the active notebook. The command above opened it in
+      // Galata can only close the active notebook. setCellContent opened it in
       // the foreground, because executeCommand sends background: false.
       expect(await page.notebook.close(true)).toBe(true);
       await expect(

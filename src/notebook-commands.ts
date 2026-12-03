@@ -7,6 +7,7 @@ import {
 } from '@jupyterlab/cells';
 import { PathExt } from '@jupyterlab/coreutils';
 import { IDocumentManager } from '@jupyterlab/docmanager';
+import { Context } from '@jupyterlab/docregistry';
 import * as nbformat from '@jupyterlab/nbformat';
 import {
   INotebookModel,
@@ -32,7 +33,7 @@ const VALID_CELL_POSITIONS = new Set(CELL_POSITION_VALUES);
 const BACKGROUND_DESCRIPTION =
   'Whether to avoid activating the Notebook widget so as not to disturb the user (default: true)';
 const CREATE_WIDGET_DESCRIPTION =
-  'Whether to open the Notebook widget if it is not opened (default: false, to avoid unnecessary disruption). Notebooks without stored cell IDs are always opened, so that their cell IDs stay the same across calls';
+  'Whether to open the Notebook widget if it is not opened (default: false, to avoid unnecessary disruption)';
 
 type CellExecutionStatus = 'ok' | 'error' | 'abort' | 'no-op';
 
@@ -99,6 +100,7 @@ function persistCellIds(model: INotebookModel): void {
 
 /**
  * Get a notebook model from its widget, or read it from disk without opening a widget.
+ * Cell IDs that are not stored in the file are saved to it, so that they stay the same across calls.
  * The caller must dispose the model when no widget is returned.
  */
 async function getNotebookModel(
@@ -135,23 +137,26 @@ async function getNotebookModel(
     );
   }
 
-  const { content } = await serviceManager.contents.get(notebookPath, {
+  let { content } = await serviceManager.contents.get(notebookPath, {
     type: 'notebook',
     content: true
   });
   if (!hasStoredCellIds(content)) {
-    // Keep the notebook open, so that the generated cell IDs stay the same in the next calls.
-    const openedWidget = await getNotebookWidget(
-      notebookPath,
-      docManager,
-      notebookTracker,
-      background,
-      true
-    );
-    if (!openedWidget) {
-      throw new Error(`Failed to open notebook at path: ${notebookPath}`);
+    // Store the generated cell IDs in the file, so that they stay the same in the next calls.
+    const context = new Context({
+      manager: serviceManager,
+      factory: new NotebookModelFactory(),
+      path: notebookPath
+    });
+    try {
+      await context.initialize(false);
+      await context.ready;
+      persistCellIds(context.model);
+      await context.save();
+      content = context.model.toJSON() as nbformat.INotebookContent;
+    } finally {
+      context.dispose();
     }
-    return { widget: openedWidget, model: openedWidget.context.model };
   }
 
   const model = new NotebookModelFactory().createNew();
